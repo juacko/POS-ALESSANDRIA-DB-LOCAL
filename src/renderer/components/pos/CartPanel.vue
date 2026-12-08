@@ -32,11 +32,14 @@
       </div>
 
       <button
-        v-if="posStore.cartItems.length > 0"
-        @click="posStore.clearCart"
-        class="text-xs text-rose-600 hover:text-rose-800 hover:bg-rose-50 px-2.5 py-1 rounded-lg transition-colors font-medium"
+        v-if="posStore.activeTableId"
+        type="button"
+        @click="$emit('closeMobile')"
+        class="md:hidden inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-800 hover:bg-indigo-50 px-2.5 py-1 rounded-lg transition-colors font-semibold shrink-0"
+        title="Agregar productos del catálogo"
       >
-        Vaciar
+        <Plus class="w-3.5 h-3.5" />
+        <span>Agregar</span>
       </button>
     </div>
 
@@ -92,6 +95,9 @@
               </span>
               <span v-if="isItemSavedInActiveOrder(item)" class="text-[10px] font-bold bg-amber-100 text-amber-800 px-1.5 py-0.2 rounded">
                 Guardado
+              </span>
+              <span v-else-if="posStore.activeTableId" class="text-[10px] font-bold bg-indigo-100 text-indigo-700 px-1.5 py-0.2 rounded">
+                Sin enviar
               </span>
             </div>
 
@@ -181,18 +187,13 @@
           <span>Total a Pagar</span>
           <span class="text-indigo-600">S/. {{ posStore.totalAmount.toFixed(2) }}</span>
         </div>
+        <div
+          v-if="posStore.activeTableId && posStore.hasUnsavedChanges"
+          class="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200/80 px-2.5 py-1 rounded-lg flex items-center justify-between"
+        >
+          <span>Tienes cambios pendientes por enviar a la mesa</span>
+        </div>
       </div>
-
-      <!-- Botón para ir al Catálogo y Agregar Productos (Móvil) -->
-      <button
-        v-if="posStore.activeTableId"
-        type="button"
-        @click="$emit('closeMobile')"
-        class="md:hidden w-full py-2.5 px-3 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-2 active:scale-95 shadow-sm"
-      >
-        <PlusCircle class="w-4 h-4 text-indigo-600" />
-        <span>➕ Agregar más productos</span>
-      </button>
 
       <div class="grid grid-cols-2 gap-2 sm:gap-3 pt-1 sm:pt-2">
         <!-- Guardar / Enviar Pedido a Mesa -->
@@ -291,7 +292,7 @@ import OrderReasonModal from '@/components/orders/OrderReasonModal.vue'
 import AdminPinModal from '@/components/common/AdminPinModal.vue'
 import ItemPriceModal from '@/components/orders/ItemPriceModal.vue'
 import ItemDeleteModal from '@/components/orders/ItemDeleteModal.vue'
-import { UtensilsCrossed, Zap, ShoppingBag, Trash2, Send, CreditCard, ArrowLeft, Plus, PlusCircle, Tag, SlidersHorizontal } from 'lucide-vue-next'
+import { UtensilsCrossed, Zap, ShoppingBag, Trash2, Send, CreditCard, ArrowLeft, Plus, Tag, SlidersHorizontal } from 'lucide-vue-next'
 
 defineProps<{
   isMobileOpen?: boolean

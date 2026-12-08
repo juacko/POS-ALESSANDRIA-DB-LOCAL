@@ -3,7 +3,7 @@
   <nav
     class="fixed z-40 select-none transition-all duration-200
            bottom-0 left-0 right-0 w-full bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-2xl pb-safe
-           md:bottom-4 md:left-1/2 md:-translate-x-1/2 md:right-auto md:w-fit md:max-w-fit md:p-1.5 md:rounded-2xl md:border md:border-slate-200/80 md:shadow-xl md:bg-white/95 md:backdrop-blur-md"
+           md:static md:bottom-auto md:left-auto md:right-auto md:translate-x-0 md:mx-auto md:my-2 md:shrink-0 md:w-fit md:max-w-fit md:p-1.5 md:rounded-2xl md:border md:border-slate-200/80 md:shadow-lg md:bg-white/95 md:backdrop-blur-md"
   >
     <div class="flex items-center justify-around md:justify-center gap-1 md:gap-1.5 px-2 py-1.5 md:p-0 w-full md:w-auto">
       <button
