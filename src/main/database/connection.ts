@@ -98,6 +98,28 @@ function runMigrations(db: Database.Database) {
     } catch {
       // Ignorar si no aplica
     }
+
+    // Limpieza preventiva de órdenes huérfanas 'Abierta' sin ítems (total_amount = 0)
+    try {
+      db.exec(`
+        UPDATE orders
+        SET status = 'Cancelada',
+            cancellation_reason = 'Limpieza automática de orden vacía sin productos',
+            cancelled_at = CURRENT_TIMESTAMP,
+            cancelled_by = 'Sistema'
+        WHERE status = 'Abierta'
+          AND COALESCE(total_amount, 0) = 0
+          AND NOT EXISTS (SELECT 1 FROM order_items oi WHERE oi.order_id = orders.id);
+
+        UPDATE tables
+        SET status = CASE
+          WHEN EXISTS (SELECT 1 FROM orders o WHERE o.table_id = tables.id AND o.status = 'Abierta') THEN 'Ocupada'
+          ELSE 'Disponible'
+        END;
+      `)
+    } catch (cleanupErr) {
+      console.error('[Database Cleanup Error]', cleanupErr)
+    }
   } catch (err) {
     console.error('[Database Migration Error]', err)
   }

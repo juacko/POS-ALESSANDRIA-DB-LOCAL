@@ -42,7 +42,7 @@ export class OrderRepository {
     const order = db.prepare(`
       SELECT id FROM orders 
       WHERE table_id = ? AND status = 'Abierta' 
-      ORDER BY created_at DESC LIMIT 1
+      ORDER BY (SELECT COUNT(*) FROM order_items WHERE order_id = orders.id) DESC, created_at DESC, rowid DESC LIMIT 1
     `).get(tableId) as { id: string } | undefined
 
     if (!order) return null
@@ -69,64 +69,112 @@ export class OrderRepository {
   ): Order {
     const db = getDatabase()
 
-    // Obtener siguiente correlativo de orden
-    const lastOrder = db.prepare('SELECT MAX(order_number) as last_num FROM orders').get() as { last_num: number | null }
-    const orderNumber = (lastOrder?.last_num || 0) + 1
-
-    const orderId = `ord-${Date.now()}`
-
-    // Insertar orden principal
-    db.prepare(`
-      INSERT INTO orders (id, order_number, table_id, table_number, cashier_session_id, user_id, status, total_amount)
-      VALUES (?, ?, ?, ?, ?, ?, 'Abierta', 0)
-    `).run(orderId, orderNumber, tableId, tableNumber, sessionId, userId)
-
-    // Si es una mesa física, marcar como ocupada
-    if (tableId) {
-      TableRepository.updateTableStatus(tableId, 'Ocupada')
+    if (!items || items.length === 0) {
+      throw new Error('No se puede crear una orden sin productos.')
     }
 
-    // Agregar ítems
-    this.saveOrderItems(orderId, items)
+    const createTx = db.transaction(() => {
+      // Si es una mesa física, verificar si ya tiene una orden abierta para evitar duplicados por doble clic o concurrencia
+      if (tableId) {
+        const existingActive = db.prepare(`
+          SELECT id FROM orders
+          WHERE table_id = ? AND status = 'Abierta'
+          ORDER BY (SELECT COUNT(*) FROM order_items WHERE order_id = orders.id) DESC, created_at DESC, rowid DESC LIMIT 1
+        `).get(tableId) as { id: string } | undefined
 
-    return this.getOrderById(orderId)!
+        if (existingActive) {
+          TableRepository.updateTableStatus(tableId, 'Ocupada')
+          const existingItems = db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(existingActive.id) as OrderItem[]
+
+          if (existingItems.length === 0) {
+            this.saveOrderItems(existingActive.id, items)
+            return this.getOrderById(existingActive.id)!
+          }
+
+          const existingIds = new Set(existingItems.map(i => i.id))
+          const isDuplicateSubmit = items.some(i => i.id && existingIds.has(i.id))
+          if (isDuplicateSubmit) {
+            return this.getOrderById(existingActive.id)!
+          }
+
+          this.saveOrderItems(existingActive.id, [...existingItems, ...items])
+          return this.getOrderById(existingActive.id)!
+        }
+      }
+
+      // Obtener siguiente correlativo de orden
+      const lastOrder = db.prepare('SELECT MAX(order_number) as last_num FROM orders').get() as { last_num: number | null }
+      const orderNumber = (lastOrder?.last_num || 0) + 1
+
+      const orderId = `ord-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+
+      // Insertar orden principal
+      db.prepare(`
+        INSERT INTO orders (id, order_number, table_id, table_number, cashier_session_id, user_id, status, total_amount)
+        VALUES (?, ?, ?, ?, ?, ?, 'Abierta', 0)
+      `).run(orderId, orderNumber, tableId, tableNumber, sessionId, userId)
+
+      // Si es una mesa física, marcar como ocupada
+      if (tableId) {
+        TableRepository.updateTableStatus(tableId, 'Ocupada')
+      }
+
+      // Agregar ítems dentro de la misma transacción
+      this.saveOrderItems(orderId, items)
+
+      return this.getOrderById(orderId)!
+    })
+
+    return createTx()
   }
 
   static saveOrderItems(orderId: string, items: Partial<OrderItem>[]): void {
     const db = getDatabase()
 
-    // Eliminar ítems existentes de la orden para reemplazo atómico
-    db.prepare('DELETE FROM order_items WHERE order_id = ?').run(orderId)
+    const saveTx = db.transaction(() => {
+      // Eliminar ítems existentes de la orden para reemplazo atómico
+      db.prepare('DELETE FROM order_items WHERE order_id = ?').run(orderId)
 
-    let totalAmount = 0
-    const insertItem = db.prepare(`
-      INSERT INTO order_items (id, order_id, product_id, product_name, quantity, unit_price, final_price, modifiers_detail, is_served)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `)
+      let totalAmount = 0
+      const checkExistingId = db.prepare('SELECT 1 FROM order_items WHERE id = ?')
+      const insertItem = db.prepare(`
+        INSERT INTO order_items (id, order_id, product_id, product_name, quantity, unit_price, final_price, modifiers_detail, is_served)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `)
 
-    for (const item of items) {
-      const itemId = item.id || `item-${Math.random().toString(36).substr(2, 9)}`
-      const modifiersDetail = item.selected_modifiers ? JSON.stringify(item.selected_modifiers) : (item.modifiers_detail || '')
-      const finalPrice = item.final_price ?? (item.unit_price! * item.quantity!)
-      const isServed = item.is_served ? 1 : 0
-      
-      insertItem.run(
-        itemId,
-        orderId,
-        item.product_id,
-        item.product_name,
-        item.quantity,
-        item.unit_price,
-        finalPrice,
-        modifiersDetail,
-        isServed
-      )
+      const usedIds = new Set<string>()
 
-      totalAmount += finalPrice
-    }
+      for (const item of items) {
+        let itemId = item.id || `item-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+        if (usedIds.has(itemId) || checkExistingId.get(itemId)) {
+          itemId = `item-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+        }
+        usedIds.add(itemId)
 
-    // Actualizar total_amount de la orden
-    db.prepare('UPDATE orders SET total_amount = ? WHERE id = ?').run(totalAmount, orderId)
+        const modifiersDetail = item.selected_modifiers ? JSON.stringify(item.selected_modifiers) : (item.modifiers_detail || '')
+        const finalPrice = item.final_price ?? (item.unit_price! * item.quantity!)
+        const isServed = item.is_served ? 1 : 0
+
+        insertItem.run(
+          itemId,
+          orderId,
+          item.product_id,
+          item.product_name,
+          item.quantity,
+          item.unit_price,
+          finalPrice,
+          modifiersDetail,
+          isServed
+        )
+
+        totalAmount += finalPrice
+      }
+
+      // Actualizar total_amount de la orden
+      db.prepare('UPDATE orders SET total_amount = ? WHERE id = ?').run(totalAmount, orderId)
+    })
+
+    saveTx()
   }
 
   static toggleItemServed(itemId: string): boolean {

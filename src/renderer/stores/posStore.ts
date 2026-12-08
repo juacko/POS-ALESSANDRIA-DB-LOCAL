@@ -16,6 +16,7 @@ export const usePosStore = defineStore('pos', () => {
   const selectedProductForModifiers = ref<Product | null>(null)
   const isModifierModalOpen = ref<boolean>(false)
   const isMobileCartOpen = ref<boolean>(false)
+  const isSavingOrder = ref<boolean>(false)
   const editingCartItemIndex = ref<number | null>(null)
   const initialModifiersForEdit = ref<SelectedModifier[]>([])
 
@@ -144,7 +145,7 @@ export const usePosStore = defineStore('pos', () => {
   }
 
   async function saveOrderToTable() {
-    if (cartItems.value.length === 0) return
+    if (cartItems.value.length === 0 || isSavingOrder.value) return
 
     const authStore = useAuthStore()
     const cashierStore = useCashierStore()
@@ -152,30 +153,41 @@ export const usePosStore = defineStore('pos', () => {
     if (!authStore.currentUser) throw new Error('Usuario no autenticado.')
     if (!cashierStore.activeSession) throw new Error('Debe abrir caja antes de registrar pedidos.')
 
-    const plainItems = JSON.parse(JSON.stringify(cartItems.value))
+    isSavingOrder.value = true
+    try {
+      const plainItems = JSON.parse(JSON.stringify(cartItems.value))
 
-    if (currentOrder.value) {
-      // Guardar cambios en orden existente
-      const updated = await api.saveOrderItems({
-        orderId: currentOrder.value.id,
-        items: plainItems
-      })
-      currentOrder.value = updated
-    } else {
-      // Crear nueva orden
-      const created = await api.createOrder({
-        tableId: activeTableId.value,
-        tableNumber: activeTableNumber.value,
-        userId: authStore.currentUser.id,
-        sessionId: cashierStore.activeSession.id,
-        items: plainItems
-      })
-      currentOrder.value = created
+      if (currentOrder.value) {
+        // Guardar cambios en orden existente
+        const updated = await api.saveOrderItems({
+          orderId: currentOrder.value.id,
+          items: plainItems
+        })
+        currentOrder.value = updated
+        if (updated?.items) {
+          cartItems.value = [...updated.items]
+        }
+      } else {
+        // Crear nueva orden
+        const created = await api.createOrder({
+          tableId: activeTableId.value,
+          tableNumber: activeTableNumber.value,
+          userId: authStore.currentUser.id,
+          sessionId: cashierStore.activeSession.id,
+          items: plainItems
+        })
+        currentOrder.value = created
+        if (created?.items) {
+          cartItems.value = [...created.items]
+        }
+      }
+
+      // Refrescar mesas
+      const tableStore = useTableStore()
+      await tableStore.loadTables()
+    } finally {
+      isSavingOrder.value = false
     }
-
-    // Refrescar mesas
-    const tableStore = useTableStore()
-    await tableStore.loadTables()
   }
 
   async function processPayment(payments: { method: 'Efectivo' | 'Tarjeta' | 'Yape/Plin'; amount: number }[]) {
@@ -217,6 +229,7 @@ export const usePosStore = defineStore('pos', () => {
     selectedProductForModifiers,
     isModifierModalOpen,
     isMobileCartOpen,
+    isSavingOrder,
     editingCartItemIndex,
     initialModifiersForEdit,
     openEditModifiers,

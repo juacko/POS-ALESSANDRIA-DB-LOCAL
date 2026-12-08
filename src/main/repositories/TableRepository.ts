@@ -7,12 +7,12 @@ export class TableRepository {
     const tables = db.prepare('SELECT * FROM tables ORDER BY zone ASC, name ASC').all() as Table[]
 
     return tables.map(table => {
-      // Buscar orden activa para la mesa
+      // Buscar orden activa para la mesa (priorizando órdenes que tengan ítems reales)
       const activeOrder = db.prepare(`
         SELECT id, total_amount 
         FROM orders 
         WHERE table_id = ? AND status = 'Abierta'
-        ORDER BY created_at DESC LIMIT 1
+        ORDER BY (SELECT COUNT(*) FROM order_items WHERE order_id = orders.id) DESC, created_at DESC, rowid DESC LIMIT 1
       `).get(table.id) as { id: string; total_amount: number } | undefined
 
       if (activeOrder) {

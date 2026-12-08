@@ -199,12 +199,12 @@
         <button
           v-if="posStore.activeTableId"
           @click="handleSaveOrder"
-          :disabled="posStore.cartItems.length === 0"
+          :disabled="posStore.cartItems.length === 0 || posStore.isSavingOrder"
           class="w-full py-3 px-2 sm:px-3 bg-amber-500 hover:bg-amber-600 active:bg-amber-700 text-white shadow-md shadow-amber-200 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl font-bold text-xs sm:text-sm transition-all flex items-center justify-center gap-1.5 active:scale-95"
           :class="!authStore.canDirectCharge ? 'col-span-2 py-3.5 text-sm font-extrabold' : ''"
         >
           <Send class="w-4 h-4" />
-          <span>Enviar a Mesa</span>
+          <span>{{ posStore.isSavingOrder ? 'Guardando...' : 'Enviar a Mesa' }}</span>
         </button>
 
         <!-- Cobrar Modal Button (Visible para Administrador y Cajero en Desktop y Móvil) -->
@@ -496,6 +496,7 @@ function handleRequestCancelOrder() {
 }
 
 async function handleSaveOrder() {
+  if (posStore.isSavingOrder) return
   try {
     lastSavedTableNumber.value = posStore.activeTableNumber
     lastSavedItemsCount.value = posStore.itemsCount
